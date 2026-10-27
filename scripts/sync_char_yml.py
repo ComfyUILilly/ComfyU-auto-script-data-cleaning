@@ -104,12 +104,13 @@ def build_initial_values(
     max_tags: int,
     template: Dict[str, Any],
     dress_template: str,
+    default_dress_value: str,
 ) -> Tuple[str, str]:
     tag_frequency = SafeTensorsReader.extract_ss_tag_frequency(file_path)
     if not tag_frequency:
         return (
             template["positive"]["char"].strip(),
-            dress_template.replace("$1", ""),
+            dress_template.replace("$1", default_dress_value),
         )
 
     sorted_tags = TagProcessor.process_tag_frequency(
@@ -135,7 +136,10 @@ def build_initial_values(
     else:
         char_value = template["positive"]["char"].strip()
 
-    dress_value = dress_template.replace("$1", ", ".join(dress_tag_list))
+    dress_value = dress_template.replace(
+        "$1",
+        ", ".join(dress_tag_list) if dress_tag_list else default_dress_value,
+    )
 
     return char_value, dress_value
 
@@ -149,6 +153,7 @@ def append_missing_entries(
     max_tags: int,
     template: Dict[str, Any],
     dress_template: str,
+    default_dress_value: str,
     dry_run: bool = False,
 ) -> int:
     if not missing_keys:
@@ -168,6 +173,7 @@ def append_missing_entries(
                 max_tags,
                 template,
                 dress_template,
+                default_dress_value,
             )
             char_value_escaped = char_value.replace("'", "''")
             dress_value_escaped = dress_value.replace("'", "''")
@@ -341,6 +347,7 @@ def sync_type(
     max_tags: int,
     template: Dict[str, Any],
     dress_template: str,
+    default_dress_value: str,
     leading_empty_entry: str,
     leading_empty_entry_count: int,
     dry_run: bool = False,
@@ -382,6 +389,7 @@ def sync_type(
         max_tags=max_tags,
         template=template,
         dress_template=dress_template,
+        default_dress_value=default_dress_value,
         dry_run=dry_run,
     )
     if added_count > 0:
@@ -487,6 +495,7 @@ def main() -> int:
             "TEMPLATE_DRESS_defult",
             template["positive"]["dress"],
         )
+        default_dress_value = config.get("TEMPLATE_DRESS_defult_value", "{ | }")
         added_count, changed_count = sync_type(
             type_name=type_name,
             comfui_dir=comfui_dir,
@@ -502,6 +511,7 @@ def main() -> int:
                 type_name,
                 default_dress_template,
             ),
+            default_dress_value=default_dress_value,
             leading_empty_entry=get_type_config_value(
                 config,
                 "LEADING_EMPTY_ENTRY",
