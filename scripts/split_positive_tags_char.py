@@ -26,7 +26,7 @@ if script_dir not in sys.path:
 from utils import ConfigLoader, TagProcessor, YAMLHandler
 
 
-DEFAULT_DRESS_SUFFIX = "8::__dress__"
+DEFAULT_DRESS_SUFFIX = "8::__dress_set/dress_set__"
 AUTO_SKIP = "auto"
 
 
@@ -204,15 +204,21 @@ def extract_dress_structure_from_field(dress_value: str) -> str:
     return ""
 
 
-def extract_dress_suffix(dress_value: str) -> str:
+def extract_dress_suffix(
+    dress_value: str,
+    default_suffix: str = DEFAULT_DRESS_SUFFIX,
+) -> str:
     if not dress_value or not isinstance(dress_value, str):
-        return DEFAULT_DRESS_SUFFIX
+        return default_suffix
 
-    match = re.search(r"\|([^{}]+::__dress__)", dress_value)
-    if match:
-        return match.group(1).strip().rstrip(",")
+    closing_brace = dress_value.rfind("}")
+    separator = dress_value.rfind("|", 0, closing_brace)
+    if closing_brace >= 0 and separator >= 0:
+        suffix = dress_value[separator + 1 : closing_brace].strip().rstrip(",")
+        if suffix:
+            return suffix
 
-    return DEFAULT_DRESS_SUFFIX
+    return default_suffix
 
 
 def build_dress_field(structure: str, suffix: str) -> str:
@@ -253,6 +259,7 @@ def process_entry(
     excluded_tags: List[str],
     dress_tags: List[str],
     char_feature_tags: List[str],
+    default_dress_suffix: str = DEFAULT_DRESS_SUFFIX,
 ) -> Optional[Dict[str, Any]]:
     positive = entry.get("positive")
     if not isinstance(positive, dict):
@@ -261,7 +268,7 @@ def process_entry(
     char_value = positive.get("char")
     existing_dress_value = positive.get("dress", "")
     existing_dress_structure = extract_dress_structure_from_field(existing_dress_value)
-    dress_suffix = extract_dress_suffix(existing_dress_value)
+    dress_suffix = extract_dress_suffix(existing_dress_value, default_dress_suffix)
     normalized_dress = build_dress_field(existing_dress_structure, dress_suffix)
 
     if not isinstance(char_value, str) or not char_value.strip():
@@ -323,6 +330,7 @@ def process_char_yml(
     excluded_tags: List[str],
     dress_tags: List[str],
     char_feature_tags: List[str],
+    default_dress_suffix: str = DEFAULT_DRESS_SUFFIX,
     mark_auto_skip: bool = False,
     dry_run: bool = False,
     yml_data: Optional[Dict[str, Any]] = None,
@@ -345,7 +353,13 @@ def process_char_yml(
         if normalize_bool(value.get("skip", False)):
             continue
 
-        result = process_entry(value, excluded_tags, dress_tags, char_feature_tags)
+        result = process_entry(
+            value,
+            excluded_tags,
+            dress_tags,
+            char_feature_tags,
+            default_dress_suffix,
+        )
         if not result or not result["changed"]:
             continue
 
@@ -379,6 +393,7 @@ def process_type(
     excluded_tags: List[str],
     dress_tags: List[str],
     char_feature_tags: List[str],
+    default_dress_suffix: str,
     dry_run: bool = False,
 ) -> Tuple[int, List[str]]:
     print(f"\n{'=' * 80}")
@@ -395,6 +410,7 @@ def process_type(
         excluded_tags=excluded_tags,
         dress_tags=dress_tags,
         char_feature_tags=char_feature_tags,
+        default_dress_suffix=default_dress_suffix,
         dry_run=dry_run,
     )
 
@@ -436,6 +452,10 @@ def main() -> int:
     excluded_tags = config.get_char_excluded_tags()
     dress_tags = config.get_char_dress_tags()
     char_feature_tags = config.get_char_feature_tags()
+    fallback_dress_template = config.get(
+        "TEMPLATE_DRESS_defult",
+        "{ $1 |8::__dress_set/dress_set__},",
+    )
 
     print("=" * 80)
     print("positive.char -> char / dress 자동 분리")
@@ -451,12 +471,20 @@ def main() -> int:
     all_changed_keys: List[str] = []
 
     for type_name in type_names:
+        dress_templates = config.get("TEMPLATE_DRESS", {})
+        if not isinstance(dress_templates, dict):
+            dress_templates = {}
+        dress_template = dress_templates.get(type_name, fallback_dress_template)
+        default_dress_suffix = extract_dress_suffix(
+            dress_template.replace("$1", "")
+        )
         changed_count, changed_keys = process_type(
             type_name=type_name,
             data_dir=data_dir,
             excluded_tags=excluded_tags,
             dress_tags=dress_tags,
             char_feature_tags=char_feature_tags,
+            default_dress_suffix=default_dress_suffix,
             dry_run=args.dry_run,
         )
         total_changed += changed_count

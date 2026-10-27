@@ -21,16 +21,6 @@ excluded_tags = config.get_excluded_tags('char')
 dress_tags = config.get_dress_tags()
 max_tags = 64
 
-# 기본 템플릿
-template = {
-    'skip': False,
-    'weight': 150,
-    'positive': {
-        'char': "1girl , ",
-        'dress': "{   |4::__dress__},"
-    },
-}
-
 def process_type(type_name: str):
     """각 타입에 대해 누락된 키를 찾아 char.yml에 추가"""
     print(f"\n{'='*80}")

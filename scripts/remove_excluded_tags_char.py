@@ -24,12 +24,36 @@ dress_tags = config.get_dress_tags()
 # YAML 핸들러 생성
 yaml_handler = YAMLHandler(allow_duplicate_keys=True)
 
+
+def extract_dress_suffix(dress_value: str, default_suffix: str) -> str:
+    if isinstance(dress_value, str):
+        closing_brace = dress_value.rfind('}')
+        separator = dress_value.rfind('|', 0, closing_brace)
+        if closing_brace >= 0 and separator >= 0:
+            suffix = dress_value[separator + 1:closing_brace].strip().rstrip(',')
+            if suffix:
+                return suffix
+    return default_suffix
+
+
+def get_default_dress_suffix(type_name: str) -> str:
+    fallback_template = config.get(
+        'TEMPLATE_DRESS_defult',
+        '{ $1 |8::__dress_set/dress_set__},',
+    )
+    templates = config.get('TEMPLATE_DRESS', {})
+    if not isinstance(templates, dict):
+        templates = {}
+    template = templates.get(type_name, fallback_template)
+    return extract_dress_suffix(template, '8::__dress_set/dress_set__')
+
+
 def extract_dress_structure_from_field(dress_value: str) -> str:
     """dress 필드 값에서 {||} 구조를 추출합니다."""
     if not dress_value or not isinstance(dress_value, str):
         return ''
     
-    # {  {tag1,tag2|tag3,tag4|...}  |4::__dress__}, 형태에서 내부 {} 블록 추출
+    # {  {tag1,tag2|tag3,tag4|...}  |dress suffix}, 형태에서 내부 {} 블록 추출
     match = re.search(r'\{\s*\{([^}]+)\}\s*\|', dress_value)
     if match:
         inner_content = match.group(1).strip()
@@ -110,7 +134,12 @@ def merge_dress_tags(existing_tags: list, new_tags: list) -> list:
     
     return merged_tags
 
-def process_char_yml(yml_path: str, excluded_tags: list, dress_tags: list):
+def process_char_yml(
+    yml_path: str,
+    excluded_tags: list,
+    dress_tags: list,
+    default_dress_suffix: str,
+):
     """char.yml 파일을 처리합니다."""
     yml_data = yaml_handler.load(yml_path)
     if yml_data is None:
@@ -178,6 +207,10 @@ def process_char_yml(yml_path: str, excluded_tags: list, dress_tags: list):
                     # dress 필드 처리
                     has_dress = 'dress' in positive_dict
                     existing_dress_value = positive_dict.get('dress', '')
+                    dress_suffix = extract_dress_suffix(
+                        existing_dress_value,
+                        default_dress_suffix,
+                    )
                     
                     if dress_tag_list:
                         # 원본 char_value에서 dress 태그 구조 추출
@@ -199,9 +232,9 @@ def process_char_yml(yml_path: str, excluded_tags: list, dress_tags: list):
                             merged_structure = ''
                         
                         if merged_structure:
-                            dress_value = f'{{  {{{merged_structure}}}  |4::__dress__}},'
+                            dress_value = f'{{  {{{merged_structure}}}  |{dress_suffix}}},'
                         else:
-                            dress_value = '{   |4::__dress__},'
+                            dress_value = f'{{   |{dress_suffix}}},'
                         
                         # 변경 여부 확인 (기존 구조와 비교)
                         should_update = False
@@ -218,7 +251,9 @@ def process_char_yml(yml_path: str, excluded_tags: list, dress_tags: list):
                             else:
                                 print(f"      → dress 필드 추가: {len(dress_tag_list)}개 태그")
                     elif not has_dress:
-                        yml_data[key]['positive']['dress'] = '{   |4::__dress__},'
+                        yml_data[key]['positive']['dress'] = (
+                            f'{{   |{default_dress_suffix}}},'
+                        )
                         modified_dress_count += 1
                         if not char_modified:
                             print(f"    - {key}: dress 키 추가")
@@ -248,7 +283,10 @@ def process_type(type_name: str):
     print(f"  dress 태그 개수: {len(dress_tags)}개")
     
     modified_data, modified_count, total_removed_tags, modified_dress_count, modified_keys = process_char_yml(
-        yml_path, excluded_tags, dress_tags
+        yml_path,
+        excluded_tags,
+        dress_tags,
+        get_default_dress_suffix(type_name),
     )
     
     if modified_data is None:
@@ -341,4 +379,3 @@ if __name__ == "__main__":
     print(f"\n{'='*80}")
     print("모든 처리 완료!")
     print(f"{'='*80}")
-
