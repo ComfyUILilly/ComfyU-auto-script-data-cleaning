@@ -13,6 +13,49 @@ modelsPath:
   IL: 'models\checkpoints'
   Anime: 'models\diffusion_models'
 
+TEMPLATE:
+  IL:  
+    weight: 3
+    skip: false
+    positive:
+      char: ' , '
+      dress: '{ { | } |8::__dress_set/dress_IL_set__},'
+  Anime: 
+    weight: 3
+    skip: false
+    positive:
+      char: ' , '
+      dress: '{ { | } |8::__dress_set/dress_ANIMA_set__},'
+
+LEADING_EMPTY_ENTRY:
+  IL: |
+    '': # 3
+      weight: 3
+    # favorites: 1
+      skip: 1
+      positive:
+        char: ' , '
+        dress: '{ { | } |8::__dress_set/dress_IL_set__},'
+    # strength_clip: 1
+    # strength_model:
+    #   - 0.5
+    #   - 0.75
+
+  Anime: |
+    '': # 3
+      weight: 3
+    # favorites: 1
+      skip: 1
+      positive:
+        char: ' , '
+        dress: '{ { | } |8::__dress_set/dress_ANIMA_set__},'
+    # strength_clip: 1
+    # strength_model:
+    #   - 0.5
+    #   - 0.75
+
+LEADING_EMPTY_ENTRY_COUNT: 8
+
 
 # --- char.yml 관련 설정 ---
 char:
@@ -328,4 +371,3 @@ tag:
     - '1 girl'
     - 'censored'
     - 'hood'
-

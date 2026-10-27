@@ -17,7 +17,7 @@ from utils import ConfigLoader, SafeTensorsReader, TagProcessor, YAMLHandler
 
 
 AUTO_SKIP = "auto"
-TEMPLATE = {
+DEFAULT_TEMPLATE = {
     "skip": False,
     "weight": 3,
     "positive": {
@@ -25,7 +25,7 @@ TEMPLATE = {
         "dress": "{   |8::__dress_set/dress_set__},",
     },
 }
-LEADING_EMPTY_ENTRY = (
+DEFAULT_LEADING_EMPTY_ENTRY = (
     "'': # 3\n"
     "  weight: 3\n"
     "#   favorites: 1\n"
@@ -38,7 +38,19 @@ LEADING_EMPTY_ENTRY = (
     "    # - 0.5\n"
     "    # - 0.75\n"
 )
-LEADING_EMPTY_ENTRY_COUNT = 4
+DEFAULT_LEADING_EMPTY_ENTRY_COUNT = 8
+
+
+def get_type_config_value(
+    config: ConfigLoader,
+    key: str,
+    type_name: str,
+    default: Any,
+) -> Any:
+    values = config.get(key, {})
+    if isinstance(values, dict):
+        return values.get(type_name, default)
+    return default
 
 
 def configure_console_encoding() -> None:
@@ -90,10 +102,11 @@ def build_initial_values(
     excluded_tags: List[str],
     dress_tags: List[str],
     max_tags: int,
+    template: Dict[str, Any],
 ) -> Tuple[str, str]:
     tag_frequency = SafeTensorsReader.extract_ss_tag_frequency(file_path)
     if not tag_frequency:
-        return TEMPLATE["positive"]["char"].strip(), TEMPLATE["positive"]["dress"]
+        return template["positive"]["char"].strip(), template["positive"]["dress"]
 
     sorted_tags = TagProcessor.process_tag_frequency(
         tag_frequency,
@@ -116,12 +129,21 @@ def build_initial_values(
         )
         char_value = filtered_char if filtered_char and filtered_char.strip() else sorted_tags
     else:
-        char_value = TEMPLATE["positive"]["char"].strip()
+        char_value = template["positive"]["char"].strip()
 
     if dress_tag_list:
-        dress_value = f"{{  {', '.join(dress_tag_list)} |8::__dress_set/dress_set__}},"
+        dress_tag_value = ", ".join(dress_tag_list)
+        dress_template = template["positive"]["dress"]
+        if "{ | }" in dress_template:
+            dress_value = dress_template.replace(
+                "{ | }", f"{{ {dress_tag_value} | }}", 1
+            )
+        else:
+            dress_value = (
+                f"{{  {dress_tag_value} |8::__dress_set/dress_set__}},"
+            )
     else:
-        dress_value = TEMPLATE["positive"]["dress"]
+        dress_value = template["positive"]["dress"]
 
     return char_value, dress_value
 
@@ -133,6 +155,7 @@ def append_missing_entries(
     excluded_tags: List[str],
     dress_tags: List[str],
     max_tags: int,
+    template: Dict[str, Any],
     dry_run: bool = False,
 ) -> int:
     if not missing_keys:
@@ -150,11 +173,12 @@ def append_missing_entries(
                 excluded_tags,
                 dress_tags,
                 max_tags,
+                template,
             )
             char_value_escaped = char_value.replace("'", "''")
             dress_value_escaped = dress_value.replace("'", "''")
             f.write(f'"{key}": # auto\n')
-            f.write(f'  weight: {TEMPLATE["weight"]}\n')
+            f.write(f'  weight: {template["weight"]}\n')
             f.write("  #favorites: 1\n")
             f.write("  skip: false\n")
             f.write("  positive:\n")
@@ -165,7 +189,10 @@ def append_missing_entries(
     return len(missing_keys)
 
 
-def reorder_entry_keys(entry: Dict[str, Any]) -> Optional[CommentedMap]:
+def reorder_entry_keys(
+    entry: Dict[str, Any],
+    default_weight: int,
+) -> Optional[CommentedMap]:
     # 이미 원하는 순서(weight -> [favorites] -> skip -> 나머지)이면 재정렬 불필요.
     current = list(entry.keys())
     desired = ["weight"]
@@ -177,7 +204,7 @@ def reorder_entry_keys(entry: Dict[str, Any]) -> Optional[CommentedMap]:
         return None
 
     reordered = CommentedMap()
-    reordered["weight"] = entry.get("weight", TEMPLATE["weight"])
+    reordered["weight"] = entry.get("weight", default_weight)
     if "favorites" in entry:
         reordered["favorites"] = entry["favorites"]
     reordered["skip"] = entry.get("skip", False)
@@ -192,6 +219,7 @@ def reorder_entry_keys(entry: Dict[str, Any]) -> Optional[CommentedMap]:
 
 def reorder_main_entries(
     yml_path: str,
+    default_weight: int,
     dry_run: bool = False,
     yml_data: Optional[Dict[str, Any]] = None,
 ) -> int:
@@ -205,7 +233,7 @@ def reorder_main_entries(
     for key, value in list(yml_data.items()):
         if not isinstance(value, dict):
             continue
-        new_entry = reorder_entry_keys(value)
+        new_entry = reorder_entry_keys(value, default_weight)
         if new_entry is None:
             continue
         yml_data[key] = new_entry
@@ -216,7 +244,8 @@ def reorder_main_entries(
 
 def ensure_leading_empty_entries(
     yml_path: str,
-    count: int = LEADING_EMPTY_ENTRY_COUNT,
+    leading_empty_entry: str,
+    count: int,
     dry_run: bool = False,
 ) -> int:
     if count <= 0:
@@ -244,7 +273,7 @@ def ensure_leading_empty_entries(
                 continue
             break
 
-    desired_prefix = LEADING_EMPTY_ENTRY * count
+    desired_prefix = leading_empty_entry * count
     remainder = "".join(lines[current:]).lstrip("\r\n")
     new_content = desired_prefix + remainder
     original_content = "".join(lines)
@@ -316,6 +345,9 @@ def sync_type(
     dress_tags: List[str],
     char_feature_tags: List[str],
     max_tags: int,
+    template: Dict[str, Any],
+    leading_empty_entry: str,
+    leading_empty_entry_count: int,
     dry_run: bool = False,
 ) -> Tuple[int, int]:
     print(f"\n{'=' * 80}")
@@ -353,6 +385,7 @@ def sync_type(
         excluded_tags=excluded_tags,
         dress_tags=dress_tags,
         max_tags=max_tags,
+        template=template,
         dry_run=dry_run,
     )
     if added_count > 0:
@@ -385,6 +418,7 @@ def sync_type(
     )
     reordered_count = reorder_main_entries(
         yml_path=yml_path,
+        default_weight=template["weight"],
         dry_run=dry_run,
         yml_data=yml_data,
     )
@@ -395,6 +429,8 @@ def sync_type(
 
     leading_empty_count = ensure_leading_empty_entries(
         yml_path=yml_path,
+        leading_empty_entry=leading_empty_entry,
+        count=leading_empty_entry_count,
         dry_run=dry_run,
     )
 
@@ -408,7 +444,7 @@ def sync_type(
         print(f"  key 순서 정리: {reordered_count}개")
 
     if leading_empty_count > 0:
-        print(f"  leading empty key add: {LEADING_EMPTY_ENTRY_COUNT}")
+        print(f"  leading empty key add: {leading_empty_entry_count}")
 
     return added_count, changed_entries
 
@@ -456,6 +492,19 @@ def main() -> int:
             dress_tags=dress_tags,
             char_feature_tags=char_feature_tags,
             max_tags=max_tags,
+            template=get_type_config_value(
+                config, "TEMPLATE", type_name, DEFAULT_TEMPLATE
+            ),
+            leading_empty_entry=get_type_config_value(
+                config,
+                "LEADING_EMPTY_ENTRY",
+                type_name,
+                DEFAULT_LEADING_EMPTY_ENTRY,
+            ),
+            leading_empty_entry_count=config.get(
+                "LEADING_EMPTY_ENTRY_COUNT",
+                DEFAULT_LEADING_EMPTY_ENTRY_COUNT,
+            ),
             dry_run=args.dry_run,
         )
         total_added += added_count
