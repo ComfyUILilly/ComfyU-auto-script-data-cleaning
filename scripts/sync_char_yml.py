@@ -138,10 +138,12 @@ def build_initial_values(
             dress_value = dress_template.replace(
                 "{ | }", f"{{ {dress_tag_value} | }}", 1
             )
-        else:
-            dress_value = (
-                f"{{  {dress_tag_value} |8::__dress_set/dress_set__}},"
+        elif "|8::" in dress_template:
+            dress_value = dress_template.replace(
+                "|8::", f"{dress_tag_value} |8::", 1
             )
+        else:
+            dress_value = dress_template
     else:
         dress_value = template["positive"]["dress"]
 
