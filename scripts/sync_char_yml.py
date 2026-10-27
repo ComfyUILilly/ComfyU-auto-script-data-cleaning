@@ -103,10 +103,15 @@ def build_initial_values(
     dress_tags: List[str],
     max_tags: int,
     template: Dict[str, Any],
+    dress_template: str,
+    default_dress_template: str,
 ) -> Tuple[str, str]:
     tag_frequency = SafeTensorsReader.extract_ss_tag_frequency(file_path)
     if not tag_frequency:
-        return template["positive"]["char"].strip(), template["positive"]["dress"]
+        return (
+            template["positive"]["char"].strip(),
+            default_dress_template,
+        )
 
     sorted_tags = TagProcessor.process_tag_frequency(
         tag_frequency,
@@ -132,20 +137,9 @@ def build_initial_values(
         char_value = template["positive"]["char"].strip()
 
     if dress_tag_list:
-        dress_tag_value = ", ".join(dress_tag_list)
-        dress_template = template["positive"]["dress"]
-        if "{ | }" in dress_template:
-            dress_value = dress_template.replace(
-                "{ | }", f"{{ {dress_tag_value} | }}", 1
-            )
-        elif "|8::" in dress_template:
-            dress_value = dress_template.replace(
-                "|8::", f"{dress_tag_value} |8::", 1
-            )
-        else:
-            dress_value = dress_template
+        dress_value = dress_template.replace("$1", ", ".join(dress_tag_list))
     else:
-        dress_value = template["positive"]["dress"]
+        dress_value = default_dress_template
 
     return char_value, dress_value
 
@@ -158,6 +152,8 @@ def append_missing_entries(
     dress_tags: List[str],
     max_tags: int,
     template: Dict[str, Any],
+    dress_template: str,
+    default_dress_template: str,
     dry_run: bool = False,
 ) -> int:
     if not missing_keys:
@@ -176,6 +172,8 @@ def append_missing_entries(
                 dress_tags,
                 max_tags,
                 template,
+                dress_template,
+                default_dress_template,
             )
             char_value_escaped = char_value.replace("'", "''")
             dress_value_escaped = dress_value.replace("'", "''")
@@ -348,6 +346,8 @@ def sync_type(
     char_feature_tags: List[str],
     max_tags: int,
     template: Dict[str, Any],
+    dress_template: str,
+    default_dress_template: str,
     leading_empty_entry: str,
     leading_empty_entry_count: int,
     dry_run: bool = False,
@@ -388,6 +388,8 @@ def sync_type(
         dress_tags=dress_tags,
         max_tags=max_tags,
         template=template,
+        dress_template=dress_template,
+        default_dress_template=default_dress_template,
         dry_run=dry_run,
     )
     if added_count > 0:
@@ -486,6 +488,9 @@ def main() -> int:
     total_added = 0
     total_changed = 0
     for type_name in type_names:
+        template = get_type_config_value(
+            config, "TEMPLATE", type_name, DEFAULT_TEMPLATE
+        )
         added_count, changed_count = sync_type(
             type_name=type_name,
             comfui_dir=comfui_dir,
@@ -494,8 +499,16 @@ def main() -> int:
             dress_tags=dress_tags,
             char_feature_tags=char_feature_tags,
             max_tags=max_tags,
-            template=get_type_config_value(
-                config, "TEMPLATE", type_name, DEFAULT_TEMPLATE
+            template=template,
+            dress_template=get_type_config_value(
+                config,
+                "TEMPLATE_DRESS",
+                type_name,
+                template["positive"]["dress"],
+            ),
+            default_dress_template=config.get(
+                "TEMPLATE_DRESS_defult",
+                template["positive"]["dress"],
             ),
             leading_empty_entry=get_type_config_value(
                 config,

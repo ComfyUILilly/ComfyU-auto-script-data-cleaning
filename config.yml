@@ -54,6 +54,12 @@ LEADING_EMPTY_ENTRY:
     #   - 0.5
     #   - 0.75
 
+TEMPLATE_DRESS_defult: '{ { | } |8::__dress_set/dress_set__},'
+TEMPLATE_DRESS:
+  IL:   '{ $1 |8::__dress_set/dress_IL_set__},'
+  Anime:   '{ $1 |8::__dress_set/dress_ANIMA_set__},'
+
+
 LEADING_EMPTY_ENTRY_COUNT: 8
 
 
