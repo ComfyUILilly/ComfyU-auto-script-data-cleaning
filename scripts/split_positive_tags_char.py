@@ -195,11 +195,13 @@ def extract_dress_structure_from_field(dress_value: str) -> str:
 
     match = re.search(r"\{\s*\{([^}]+)\}\s*\|", dress_value)
     if match:
-        return match.group(1).strip()
+        structure = match.group(1).strip()
+        return structure if structure.strip("| \t\r\n") else ""
 
     match = re.search(r"\{([^|]+)\|", dress_value)
     if match:
-        return match.group(1).strip()
+        structure = match.group(1).strip()
+        return structure if structure.strip("| \t\r\n") else ""
 
     return ""
 
@@ -222,6 +224,7 @@ def extract_dress_suffix(
 
 
 def build_dress_field(structure: str, suffix: str) -> str:
+    structure = structure.strip("| \t\r\n")
     if structure:
         group_count = len([part for part in split_top_level(structure, "|") if part.strip()])
         if group_count > 1:

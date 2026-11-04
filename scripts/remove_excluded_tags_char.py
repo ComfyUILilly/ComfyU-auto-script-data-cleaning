@@ -57,13 +57,13 @@ def extract_dress_structure_from_field(dress_value: str) -> str:
     match = re.search(r'\{\s*\{([^}]+)\}\s*\|', dress_value)
     if match:
         inner_content = match.group(1).strip()
-        return inner_content
+        return inner_content if inner_content.strip('| \t\r\n') else ''
     
     # 기존 형식 지원: {tag1,tag2|...} 형태
     match = re.search(r'\{([^|]+)\|', dress_value)
     if match:
         tags_str = match.group(1).strip()
-        return tags_str
+        return tags_str if tags_str.strip('| \t\r\n') else ''
     
     return ''
 
@@ -207,6 +207,7 @@ def process_char_yml(
                     # dress 필드 처리
                     has_dress = 'dress' in positive_dict
                     existing_dress_value = positive_dict.get('dress', '')
+                    dress_modified = False
                     dress_suffix = extract_dress_suffix(
                         existing_dress_value,
                         default_dress_suffix,
@@ -246,6 +247,7 @@ def process_char_yml(
                         if should_update:
                             yml_data[key]['positive']['dress'] = dress_value
                             modified_dress_count += 1
+                            dress_modified = True
                             if existing_dress_structure:
                                 print(f"      → dress 필드 업데이트: 기존 구조 + 신규 구조 병합")
                             else:
@@ -255,13 +257,24 @@ def process_char_yml(
                             f'{{   |{default_dress_suffix}}},'
                         )
                         modified_dress_count += 1
+                        dress_modified = True
                         if not char_modified:
                             print(f"    - {key}: dress 키 추가")
                         else:
                             print(f"      → dress 키 추가 (기본값)")
+                    elif (
+                        isinstance(existing_dress_value, str)
+                        and not extract_dress_structure_from_field(existing_dress_value)
+                        and re.search(r'\|\s*\||\{\s*\|\s*\}', existing_dress_value)
+                    ):
+                        yml_data[key]['positive']['dress'] = (
+                            f'{{   |{dress_suffix}}},'
+                        )
+                        modified_dress_count += 1
+                        dress_modified = True
 
                     # 수정된 키 기록
-                    if char_modified or (dress_tag_list or (not has_dress and modified_dress_count > 0)):
+                    if char_modified or dress_modified:
                         # ensure key exists in modified_keys even if no removed tags
                         modified_keys.setdefault(key, modified_keys.get(key, []))
     

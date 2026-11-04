@@ -32,7 +32,7 @@ DEFAULT_LEADING_EMPTY_ENTRY = (
     "  skip: 1\n"
     "  positive:\n"
     "    char: ' , '\n"
-    "    dress: '{ { | } |8::__dress_set/dress_set__},'\n"
+    "    dress: '{   |8::__dress_set/dress_set__},'\n"
     "  # strength_clip: 1\n"
     "  # strength_model:\n"
     "    # - 0.5\n"
@@ -495,7 +495,7 @@ def main() -> int:
             "TEMPLATE_DRESS_defult",
             template["positive"]["dress"],
         )
-        default_dress_value = config.get("TEMPLATE_DRESS_defult_value", "{ | }")
+        default_dress_value = config.get("TEMPLATE_DRESS_defult_value", "")
         added_count, changed_count = sync_type(
             type_name=type_name,
             comfui_dir=comfui_dir,
