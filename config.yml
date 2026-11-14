@@ -31,28 +31,28 @@ LEADING_EMPTY_ENTRY:
   IL: |
     '': # 3
       weight: 3
-    # favorites: 1
+      # favorites: 1
       skip: 1
       positive:
         char: ' , '
         dress: '{   |8::__dress_set/dress_IL_set__},'
-    # strength_clip: 1
-    # strength_model:
-    #   - 0.5
-    #   - 0.75
+      # strength_clip: 1
+      # strength_model:
+      #   - 0.5
+      #   - 0.75
 
   Anime: |
     '': # 3
       weight: 3
-    # favorites: 1
+      # favorites: 1
       skip: 1
       positive:
         char: ' , '
         dress: '{   |8::__dress_set/dress_ANIMA_set__},'
-    # strength_clip: 1
-    # strength_model:
-    #   - 0.5
-    #   - 0.75
+      # strength_clip: 1
+      # strength_model:
+      #   - 0.5
+      #   - 0.75
 
 TEMPLATE_DRESS_defult: '{ $1 |8::__dress_set/dress_set__},'
 TEMPLATE_DRESS_defult_value: ''
