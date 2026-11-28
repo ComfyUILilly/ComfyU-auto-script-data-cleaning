@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
 """checkpoint.yml sync pipeline."""
 import argparse
+import copy
 import json
 import os
 import sys
+from io import StringIO
 from typing import Any, Dict, List, Optional, Tuple
 
+from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 
@@ -70,6 +73,26 @@ ANIME_HINTS = {
     "official art",
     "official style",
 }
+
+
+def parse_leading_entry_template(text: str) -> Dict[str, Any]:
+    """LEADING_EMPTY_ENTRY_CHECKPOINT 블록에서 빈 키 항목을 템플릿으로 읽습니다."""
+    if not text:
+        raise ValueError("LEADING_EMPTY_ENTRY_CHECKPOINT 설정이 비어 있습니다.")
+    parsed = YAML().load(text)
+    if not isinstance(parsed, dict) or "" not in parsed or not isinstance(parsed[""], dict):
+        raise ValueError("LEADING_EMPTY_ENTRY_CHECKPOINT에는 빈 문자열 키('')의 매핑이 필요합니다.")
+    return parsed[""]
+
+
+def render_entry_from_template(key: str, entry: Dict[str, Any]) -> str:
+    root = CommentedMap()
+    root[key] = entry
+    stream = StringIO()
+    yaml = YAML()
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.dump(root, stream)
+    return stream.getvalue()
 
 
 def configure_console_encoding() -> None:
@@ -470,67 +493,11 @@ def reorder_entry_keys(entry: Dict[str, Any]) -> CommentedMap:
     return reordered
 
 
-def render_new_entry_text(key: str, metadata: Dict[str, Any]) -> str:
-    lines = [
-        f"'{key}':",
-        f"  weight: {DEFAULT_WEIGHT}",
-        f"  #favorites: {DEFAULT_FAVORITES}",
-        f"  skip: {AUTO_SKIP}",
-    ]
-
-    steps = metadata.get("steps") or DEFAULT_STEPS
-    cfg = metadata.get("cfg") or DEFAULT_CFG
-    sampler = metadata.get("sampler_name") or DEFAULT_SAMPLER
-
-    lines.append("  steps:")
-    for item in steps:
-        lines.append(f"  - {item}")
-
-    lines.append("  cfg:")
-    for item in cfg:
-        lines.append(f"  - {item}")
-
-    negative_meta = metadata.get("negative")
-    positive_meta = metadata.get("positive")
-
-    if negative_meta:
-        negative_checkpoint = negative_meta.get("checkpoint", "  ").replace("'", "''")
-        negative_quality = negative_meta.get("quality", " ,").replace("'", "''")
-        lines.append("  negative:")
-        lines.append(f"    checkpoint: '{negative_checkpoint}'")
-        lines.append(f"    quality: '{negative_quality}'")
-    else:
-        lines.append("  #negative:")
-        lines.append("    #checkpoint: '  '")
-        lines.append("    #quality: ' ,'")
-    lines.append("    #realistic: ' realistic, photorealistic,'")
-
-    if positive_meta:
-        positive_checkpoint = positive_meta.get("checkpoint", " ").replace("'", "''")
-        positive_quality = positive_meta.get("quality", " ").replace("'", "''")
-        positive_anime = positive_meta.get("anime", "").replace("'", "''")
-        lines.append("  positive:")
-        lines.append(f"    checkpoint: '{positive_checkpoint}'")
-        lines.append(f"    quality: '{positive_quality}'")
-        lines.append(f"    anime: '{positive_anime}'")
-    else:
-        lines.append("  #positive:")
-        lines.append("    #checkpoint: ' '")
-        lines.append("    #quality: ' '")
-        lines.append("    #anime: ''")
-    lines.append("    #realistic: ' realistic, photorealistic,'")
-
-    lines.append("  sampler_name:")
-    for item in sampler:
-        lines.append(f"  - {item}")
-    lines.append("")
-    return "\n".join(lines) + "\n"
-
-
 def append_missing_entries(
     yml_path: str,
     missing_keys: List[str],
     metadata_cache: Dict[str, Dict[str, Any]],
+    entry_template: Dict[str, Any],
     dry_run: bool = False,
 ) -> int:
     if not missing_keys:
@@ -543,7 +510,12 @@ def append_missing_entries(
 
     with open(yml_path, "a", encoding="utf-8") as f:
         for key in missing_keys:
-            f.write(render_new_entry_text(key, metadata_cache.get(key, {})))
+            entry = copy.deepcopy(entry_template)
+            entry["skip"] = False
+            apply_metadata_to_entry(entry, metadata_cache.get(key, {}))
+            entry["skip"] = False
+            f.write(render_entry_from_template(key, entry))
+
     return len(missing_keys)
 
 
@@ -631,10 +603,21 @@ def sync_type(
     print(f"  yml 키: {len(existing_keys)}개")
     print(f"  누락 키: {len(missing_keys)}개")
 
+    leading_empty_entry = config.get("LEADING_EMPTY_ENTRY_CHECKPOINT", {})
+    if not isinstance(leading_empty_entry, dict):
+        leading_empty_entry = {}
+    leading_empty_entry = leading_empty_entry.get(type_name, "")
+    try:
+        entry_template = parse_leading_entry_template(leading_empty_entry)
+    except Exception as e:
+        print(f"  오류: [{type_name}] LEADING_EMPTY_ENTRY_CHECKPOINT 설정을 읽을 수 없습니다: {e}")
+        return 0, 0
+
     added_count = append_missing_entries(
         yml_path=yml_path,
         missing_keys=missing_keys,
         metadata_cache=missing_metadata,
+        entry_template=entry_template,
         dry_run=dry_run,
     )
 
@@ -647,7 +630,7 @@ def sync_type(
 
     normalized_count = 0
     for key, value in list(yml_data.items()):
-        if key in backed_up_keys:
+        if key in backed_up_keys or key in missing_keys:
             continue
         if not isinstance(value, dict):
             continue
@@ -674,9 +657,7 @@ def sync_type(
 
     leading_empty_count = ensure_leading_empty_entries(
         yml_path=yml_path,
-        leading_empty_entry=config.get("LEADING_EMPTY_ENTRY_CHECKPOINT", {}).get(
-            type_name, ""
-        ),
+        leading_empty_entry=leading_empty_entry,
         count=config.get("LEADING_EMPTY_ENTRY_COUNT", 0),
         dry_run=dry_run,
     )
