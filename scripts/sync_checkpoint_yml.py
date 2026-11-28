@@ -511,9 +511,9 @@ def append_missing_entries(
     with open(yml_path, "a", encoding="utf-8") as f:
         for key in missing_keys:
             entry = copy.deepcopy(entry_template)
-            entry["skip"] = False
+            entry["skip"] = AUTO_SKIP
             apply_metadata_to_entry(entry, metadata_cache.get(key, {}))
-            entry["skip"] = False
+            entry["skip"] = AUTO_SKIP
             f.write(render_entry_from_template(key, entry))
 
     return len(missing_keys)
