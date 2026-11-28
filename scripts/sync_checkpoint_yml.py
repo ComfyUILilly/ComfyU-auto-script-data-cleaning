@@ -145,6 +145,83 @@ def backup_entries_without_checkpoint_files(
     return len(obsolete_keys), set(obsolete_keys)
 
 
+
+def ensure_leading_empty_entries(
+    yml_path: str,
+    leading_empty_entry: str,
+    count: int,
+    dry_run: bool = False,
+) -> int:
+    """checkpoint.yml 맨 앞에 설정된 빈 키 템플릿을 지정 개수만큼 유지합니다."""
+    if count <= 0 or not leading_empty_entry:
+        return 0
+
+    try:
+        with open(yml_path, "r", encoding="utf-8") as stream:
+            lines = stream.readlines()
+    except Exception as exc:
+        print(f"  경고: leading empty entry 확인 실패: {exc}")
+        return 0
+
+    idx = 0
+    while idx < len(lines) and not lines[idx].strip():
+        idx += 1
+
+    existing_count = 0
+    current = idx
+    while current < len(lines) and lines[current].startswith("''"):
+        existing_count += 1
+        current += 1
+        while current < len(lines):
+            line = lines[current]
+            if line.startswith("  ") or line.startswith("#") or not line.strip():
+                current += 1
+                continue
+            break
+
+    desired_prefix = leading_empty_entry * count
+    remainder = "".join(lines[current:]).lstrip("\\r\\n")
+    new_content = desired_prefix + remainder
+    original_content = "".join(lines)
+
+    if original_content == new_content:
+        return 0
+
+    if dry_run:
+        print(f"  leading empty key 추가 예정: {count}개")
+        return max(count, existing_count)
+
+    import tempfile
+    import shutil
+
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=os.path.dirname(yml_path),
+            delete=False,
+            suffix=".tmp",
+        ) as temp_file:
+            temp_file.write(new_content)
+            temp_path = temp_file.name
+
+        try:
+            os.replace(temp_path, yml_path)
+        except PermissionError:
+            shutil.copy2(temp_path, yml_path)
+            os.remove(temp_path)
+        return max(count, existing_count)
+    except Exception as exc:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        print(f"  오류: leading empty key 저장 실패: {exc}")
+        return 0
+
+
 def split_prompt_tags(text: str) -> List[str]:
     if not text:
         return []
@@ -593,6 +670,19 @@ def sync_type(
             print(f"  [OK] 저장 완료: {yml_path}")
         else:
             print(f"  [ERROR] 저장 실패: {yml_path}")
+
+
+    leading_empty_count = ensure_leading_empty_entries(
+        yml_path=yml_path,
+        leading_empty_entry=config.get("LEADING_EMPTY_ENTRY_CHECKPOINT", {}).get(
+            type_name, ""
+        ),
+        count=config.get("LEADING_EMPTY_ENTRY_COUNT", 0),
+        dry_run=dry_run,
+    )
+    if leading_empty_count > 0:
+        print(f"  leading empty key add: {config.get('LEADING_EMPTY_ENTRY_COUNT', 0)}")
+
 
     if added_count == 0 and normalized_count == 0:
         print("  [OK] 변경할 항목이 없습니다.")
