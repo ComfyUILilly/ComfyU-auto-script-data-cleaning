@@ -262,7 +262,7 @@ def append_missing_entries(
                 default_dress_value,
             )
             entry = copy.deepcopy(template)
-            entry["skip"] = False
+            entry["skip"] = AUTO_SKIP
             positive = entry.setdefault("positive", {})
             positive["char"] = char_value
             positive["dress"] = dress_value
@@ -533,7 +533,7 @@ def sync_type(
     for key in missing_keys:
         entry = yml_data.get(key)
         if isinstance(entry, dict):
-            entry["skip"] = False
+            entry["skip"] = AUTO_SKIP
 
     reordered_count = reorder_main_entries(
         yml_path=yml_path,
