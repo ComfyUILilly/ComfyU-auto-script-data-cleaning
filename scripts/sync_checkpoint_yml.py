@@ -180,7 +180,7 @@ def ensure_leading_empty_entries(
             break
 
     desired_prefix = leading_empty_entry * count
-    remainder = "".join(lines[current:]).lstrip("\\r\\n")
+    remainder = "".join(lines[current:]).lstrip("\r\n")
     new_content = desired_prefix + remainder
     original_content = "".join(lines)
 
