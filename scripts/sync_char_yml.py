@@ -85,6 +85,69 @@ def load_existing_keys(yml_path: str) -> Set[str]:
     return keys
 
 
+def backup_entries_without_safetensors(
+    yml_path: str,
+    existing_keys: Set[str],
+    safetensors_keys: Set[str],
+    dry_run: bool = False,
+) -> int:
+    """실제 safetensors 파일이 없는 최상위 YAML 항목을 char.yml.bak으로 이동합니다.
+
+    백업 파일을 먼저 저장하고 성공한 경우에만 원본에서 항목을 제거합니다.
+    따라서 백업 기록 실패 시 원본 char.yml은 변경되지 않습니다.
+    """
+    # 빈 키는 기본 템플릿 항목일 수 있으므로 이동 대상에서 제외합니다.
+    obsolete_keys = sorted(key for key in existing_keys - safetensors_keys if key)
+    if not obsolete_keys:
+        print("  백업 대상 없음")
+        return 0
+
+    backup_path = yml_path + ".bak"
+    yaml_handler = YAMLHandler(allow_duplicate_keys=True)
+    source_data = yaml_handler.load(yml_path)
+    if not isinstance(source_data, dict):
+        print("  오류: 원본 char.yml이 YAML 매핑 형식이 아니므로 백업을 중단합니다.")
+        return 0
+
+    backup_data = {}
+    if os.path.exists(backup_path):
+        backup_data = yaml_handler.load(backup_path)
+        if not isinstance(backup_data, dict):
+            print(f"  오류: 기존 백업 파일을 읽을 수 없어 이동을 중단합니다: {backup_path}")
+            return 0
+
+    movable_keys = [key for key in obsolete_keys if key in source_data]
+    if not movable_keys:
+        return 0
+
+    for key in movable_keys:
+        print(f"    - 백업 대상: {key}")
+
+    if dry_run:
+        return len(movable_keys)
+
+    # 기존 백업 항목은 덮어쓰지 않습니다. 원본에만 있는 항목만 추가합니다.
+    for key in movable_keys:
+        if key not in backup_data:
+            backup_data[key] = source_data[key]
+
+    # 백업 저장 성공 확인 후 원본에서 제거합니다.
+    if not yaml_handler.save(backup_path, backup_data):
+        print(f"  오류: 백업 저장 실패. 원본은 유지했습니다: {backup_path}")
+        return 0
+
+    for key in movable_keys:
+        del source_data[key]
+
+    if not yaml_handler.save(yml_path, source_data):
+        print("  오류: 백업은 저장했지만 원본 char.yml 저장에 실패했습니다.")
+        print(f"  백업 파일을 확인하세요: {backup_path}")
+        return 0
+
+    print(f"  백업 완료: {len(movable_keys)}개 -> {backup_path}")
+    return len(movable_keys)
+
+
 def should_mark_auto_skip(value: Any) -> bool:
     if value is None:
         return True
@@ -373,11 +436,39 @@ def sync_type(
         print("  힌트: 먼저 _fix_yaml_quotes.cmd 를 실행해 주세요")
         return 0, 0
 
-    safetensors_keys, key_to_file = SafeTensorsReader.get_keys_from_folder(folder_path)
-    missing_keys = sorted(safetensors_keys - existing_keys)
+    # 폴더 접근/열거가 실패한 경우 빈 목록으로 오인해 YAML 전체를 백업하지 않도록
+    # 먼저 디렉터리 열거 가능 여부를 확인합니다.
+    try:
+        if not os.path.isdir(folder_path):
+            raise NotADirectoryError(folder_path)
+        os.listdir(folder_path)
+        safetensors_keys, key_to_file = SafeTensorsReader.get_keys_from_folder(folder_path)
+    except Exception as e:
+        print(f"  오류: safetensors 폴더 검사 실패: {e}")
+        print("  안전을 위해 char.yml 및 백업 파일을 변경하지 않습니다.")
+        return 0, 0
 
+    obsolete_keys = existing_keys - safetensors_keys
     print(f"  safetensors 키: {len(safetensors_keys)}개")
     print(f"  yml 키: {len(existing_keys)}개")
+    print(f"  safetensors 파일 없는 키: {len([key for key in obsolete_keys if key])}개")
+
+    backed_up_count = backup_entries_without_safetensors(
+        yml_path=yml_path,
+        existing_keys=existing_keys,
+        safetensors_keys=safetensors_keys,
+        dry_run=dry_run,
+    )
+
+    # 백업 처리 후 원본 YAML의 키를 다시 읽어 새 파일 키만 추가합니다.
+    if not dry_run and backed_up_count > 0:
+        try:
+            existing_keys = load_existing_keys(yml_path)
+        except Exception as e:
+            print(f"  오류: 백업 후 char.yml 재검사 실패: {e}")
+            return 0, 0
+
+    missing_keys = sorted(safetensors_keys - existing_keys)
     print(f"  누락 키: {len(missing_keys)}개")
 
     added_count = append_missing_entries(
