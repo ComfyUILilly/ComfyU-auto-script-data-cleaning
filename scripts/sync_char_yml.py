@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """char.yml sync pipeline."""
 import argparse
+import copy
 import os
+from io import StringIO
 import sys
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 
@@ -51,6 +54,26 @@ def get_type_config_value(
     if isinstance(values, dict):
         return values.get(type_name, default)
     return default
+
+
+def parse_leading_entry_template(text: str) -> Dict[str, Any]:
+    """LEADING_EMPTY_ENTRY YAML 블록에서 빈 키 항목을 템플릿으로 읽습니다."""
+    if not text:
+        raise ValueError("LEADING_EMPTY_ENTRY 설정이 비어 있습니다.")
+    parsed = YAML().load(text)
+    if not isinstance(parsed, dict) or "" not in parsed or not isinstance(parsed[""], dict):
+        raise ValueError("LEADING_EMPTY_ENTRY에는 빈 문자열 키('')의 매핑이 필요합니다.")
+    return parsed[""]
+
+
+def render_entry_from_template(key: str, entry: Dict[str, Any]) -> str:
+    root = CommentedMap()
+    root[key] = entry
+    stream = StringIO()
+    yaml = YAML()
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.dump(root, stream)
+    return stream.getvalue()
 
 
 def configure_console_encoding() -> None:
@@ -238,16 +261,12 @@ def append_missing_entries(
                 dress_template,
                 default_dress_value,
             )
-            char_value_escaped = char_value.replace("'", "''")
-            dress_value_escaped = dress_value.replace("'", "''")
-            f.write(f'"{key}": # auto\n')
-            f.write(f'  weight: {template["weight"]}\n')
-            f.write("  #favorites: 1\n")
-            f.write("  skip: false\n")
-            f.write("  positive:\n")
-            f.write(f"    char: '{char_value_escaped}'\n")
-            f.write(f"    dress: '{dress_value_escaped}'\n")
-            f.write("\n")
+            entry = copy.deepcopy(template)
+            entry["skip"] = False
+            positive = entry.setdefault("positive", {})
+            positive["char"] = char_value
+            positive["dress"] = dress_value
+            f.write(render_entry_from_template(key, entry))
 
     return len(missing_keys)
 
@@ -504,13 +523,18 @@ def sync_type(
         save=False,
     )
 
-    target_keys = missing_keys + [key for key in changed_keys if key not in missing_keys]
+    target_keys = [key for key in changed_keys if key not in missing_keys]
     auto_skip_count = mark_auto_skip_entries(
         yml_path=yml_path,
         target_keys=target_keys,
         dry_run=dry_run,
         yml_data=yml_data,
     )
+    for key in missing_keys:
+        entry = yml_data.get(key)
+        if isinstance(entry, dict):
+            entry["skip"] = False
+
     reordered_count = reorder_main_entries(
         yml_path=yml_path,
         default_weight=template["weight"],
@@ -579,9 +603,17 @@ def main() -> int:
     total_added = 0
     total_changed = 0
     for type_name in type_names:
-        template = get_type_config_value(
-            config, "TEMPLATE", type_name, DEFAULT_TEMPLATE
+        leading_empty_entry = get_type_config_value(
+            config,
+            "LEADING_EMPTY_ENTRY",
+            type_name,
+            DEFAULT_LEADING_EMPTY_ENTRY,
         )
+        try:
+            template = parse_leading_entry_template(leading_empty_entry)
+        except Exception as e:
+            print(f"  오류: [{type_name}] LEADING_EMPTY_ENTRY 설정을 읽을 수 없습니다: {e}")
+            continue
         default_dress_template = config.get(
             "TEMPLATE_DRESS_defult",
             template["positive"]["dress"],
@@ -603,12 +635,7 @@ def main() -> int:
                 default_dress_template,
             ),
             default_dress_value=default_dress_value,
-            leading_empty_entry=get_type_config_value(
-                config,
-                "LEADING_EMPTY_ENTRY",
-                type_name,
-                DEFAULT_LEADING_EMPTY_ENTRY,
-            ),
+            leading_empty_entry=leading_empty_entry,
             leading_empty_entry_count=config.get(
                 "LEADING_EMPTY_ENTRY_COUNT",
                 DEFAULT_LEADING_EMPTY_ENTRY_COUNT,
