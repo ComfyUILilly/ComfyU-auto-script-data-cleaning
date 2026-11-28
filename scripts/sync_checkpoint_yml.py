@@ -92,6 +92,59 @@ def get_checkpoint_file_map(checkpoint_dir: str) -> Dict[str, str]:
     return dict(sorted(file_map.items()))
 
 
+def backup_entries_without_checkpoint_files(
+    yml_path: str,
+    yml_data: Dict[str, Any],
+    file_map: Dict[str, str],
+    yaml_handler: YAMLHandler,
+    dry_run: bool = False,
+) -> Tuple[int, set]:
+    """체크포인트 파일이 없는 최상위 YAML 항목을 checkpoint.yml.bak으로 이동합니다."""
+    file_keys = set(file_map)
+    obsolete_keys = sorted(
+        key for key in yml_data.keys()
+        if key and key not in file_keys
+    )
+    if not obsolete_keys:
+        print("  백업 대상 없음")
+        return 0, set()
+
+    backup_path = yml_path + ".bak"
+    backup_data: Dict[str, Any] = {}
+    if os.path.exists(backup_path):
+        backup_data = yaml_handler.load(backup_path)
+        if not isinstance(backup_data, dict):
+            print(f"  오류: 기존 백업 파일을 읽을 수 없어 이동을 중단합니다: {backup_path}")
+            return 0, set()
+
+    for key in obsolete_keys:
+        print(f"    - 백업 대상: {key}")
+
+    if dry_run:
+        return len(obsolete_keys), set(obsolete_keys)
+
+    # 기존 백업의 동일 키는 덮어쓰지 않습니다.
+    for key in obsolete_keys:
+        if key not in backup_data:
+            backup_data[key] = yml_data[key]
+
+    # 백업이 정상적으로 기록된 뒤에만 원본에서 제거합니다.
+    if not yaml_handler.save(backup_path, backup_data):
+        print(f"  오류: 백업 저장 실패. 원본은 유지했습니다: {backup_path}")
+        return 0, set()
+
+    for key in obsolete_keys:
+        del yml_data[key]
+
+    if not yaml_handler.save(yml_path, yml_data):
+        print("  오류: 백업은 저장했지만 원본 checkpoint.yml 저장에 실패했습니다.")
+        print(f"  백업 파일을 확인하세요: {backup_path}")
+        return 0, set()
+
+    print(f"  백업 완료: {len(obsolete_keys)}개 -> {backup_path}")
+    return len(obsolete_keys), set(obsolete_keys)
+
+
 def split_prompt_tags(text: str) -> List[str]:
     if not text:
         return []
@@ -448,12 +501,37 @@ def sync_type(
     search_paths.append(os.path.join(comfui_root, "models", "diffusion_models")) # 루트 폴더 포함
     
     file_map = {}
-    for path in search_paths:
-        if os.path.exists(path):
-            file_map.update(get_checkpoint_file_map(path))
+    readable_search_paths = 0
+    try:
+        for path in search_paths:
+            if os.path.exists(path):
+                if not os.path.isdir(path):
+                    raise NotADirectoryError(path)
+                # 접근 불가/열거 실패를 빈 결과로 오인해 YAML 전체를 백업하지 않도록 합니다.
+                os.listdir(path)
+                readable_search_paths += 1
+                file_map.update(get_checkpoint_file_map(path))
+    except Exception as e:
+        print(f"  오류: checkpoint 폴더 검사 실패: {e}")
+        print("  안전을 위해 checkpoint.yml 및 백업 파일을 변경하지 않습니다.")
+        return 0, 0
+
+    if readable_search_paths == 0:
+        print("  오류: 검사할 checkpoint 폴더가 하나도 없습니다.")
+        print("  안전을 위해 checkpoint.yml 및 백업 파일을 변경하지 않습니다.")
+        return 0, 0
+
     file_map = dict(sorted(file_map.items()))
 
-    existing_keys = {key for key in yml_data.keys() if key}
+    backed_up_count, backed_up_keys = backup_entries_without_checkpoint_files(
+        yml_path=yml_path,
+        yml_data=yml_data,
+        file_map=file_map,
+        yaml_handler=yaml_handler,
+        dry_run=dry_run,
+    )
+
+    existing_keys = {key for key in yml_data.keys() if key and key not in backed_up_keys}
     missing_keys = [key for key in file_map.keys() if key not in existing_keys]
 
     # 누락 키의 메타데이터만 즉시 추출 (헤더 직접 파싱, torch 미로드)
@@ -492,6 +570,8 @@ def sync_type(
 
     normalized_count = 0
     for key, value in list(yml_data.items()):
+        if key in backed_up_keys:
+            continue
         if not isinstance(value, dict):
             continue
 
@@ -508,7 +588,7 @@ def sync_type(
         yml_data[key] = reorder_entry_keys(value)
 
     # 실제 변경이 있는 경우에만 단 한 번 저장한다.
-    if not dry_run and (added_count > 0 or normalized_count > 0):
+    if not dry_run and (added_count > 0 || normalized_count > 0):
         if yaml_handler.save(yml_path, yml_data):
             print(f"  [OK] 저장 완료: {yml_path}")
         else:
