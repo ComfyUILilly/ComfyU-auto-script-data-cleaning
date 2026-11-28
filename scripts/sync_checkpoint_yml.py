@@ -588,7 +588,7 @@ def sync_type(
         yml_data[key] = reorder_entry_keys(value)
 
     # 실제 변경이 있는 경우에만 단 한 번 저장한다.
-    if not dry_run and (added_count > 0 || normalized_count > 0):
+    if not dry_run and (added_count > 0 or normalized_count > 0):
         if yaml_handler.save(yml_path, yml_data):
             print(f"  [OK] 저장 완료: {yml_path}")
         else:
