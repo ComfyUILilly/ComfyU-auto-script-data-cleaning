@@ -64,6 +64,57 @@ TEMPLATE_DRESS:
 LEADING_EMPTY_ENTRY_COUNT: 8
 
 
+LEADING_EMPTY_ENTRY_CHECKPOINT:
+  IL: |
+    '': # 3
+      weight: 3
+      favorites: 1
+      skip: 1
+      steps:
+        - 28
+      cfg:
+        - 3.0
+        - 7.0
+      negative:
+        # checkpoint: '  '
+        quality: ' ,'
+        # realistic: ' ,'
+      positive:
+        # checkpoint: ' '
+        quality: ' '
+        # asian: 'asian, asian face, asian girl, japanese, korean, chinese,'
+        # anime: '' 
+        # photorealistic: 'realistic, photorealistic,' 
+      sampler_name:
+        - euler_ancestral
+      #- dpmpp_2m
+      #- dpmpp_2m_sde
+
+  Anime: |
+    '': # 3
+      weight: 3
+      # favorites: 1
+      skip: 1
+      steps:
+        - 28
+      cfg:
+        - 4.0 
+      negative:
+        quality: ' ,'
+        # checkpoint: '  '
+        # realistic: ' ,'
+      positive:
+        quality: ' '
+        # checkpoint: ' '
+        # asian: 'asian, asian face, asian girl, japanese, korean, chinese,'
+        # anime: '' 
+        # photorealistic: 'realistic, photorealistic,' 
+      sampler_name:
+        - euler_ancestral
+      #- dpmpp_2m
+      #- dpmpp_2m_sde
+
+
 # --- char.yml 관련 설정 ---
 char:
   # 제거할 태그 목록
