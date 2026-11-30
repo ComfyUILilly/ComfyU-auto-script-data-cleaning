@@ -68,20 +68,20 @@ LEADING_EMPTY_ENTRY_CHECKPOINT:
   IL: |
     '': # 3
       weight: 3
-      favorites: 1
+      # favorites: 1
       skip: 1
       steps:
         - 28
       cfg:
         - 3.0
         - 5.0
-      negative:
+      # negative:
         # checkpoint: '  '
-        quality: ' ,'
+        # quality: ' ,'
         # realistic: ' ,'
-      positive:
+      # positive:
         # checkpoint: ' '
-        quality: ' '
+        # quality: ' '
         # asian: 'asian, asian face, asian girl, japanese, korean, chinese,'
         # anime: '' 
         # photorealistic: 'realistic, photorealistic,' 
@@ -100,12 +100,12 @@ LEADING_EMPTY_ENTRY_CHECKPOINT:
       cfg:
         - 3.0
         - 5.0
-      negative:
-        quality: ' ,'
+      # negative:
+        # quality: ' ,'
         # checkpoint: '  '
         # realistic: ' ,'
-      positive:
-        quality: ' '
+      # positive:
+        # quality: ' '
         # checkpoint: ' '
         # asian: 'asian, asian face, asian girl, japanese, korean, chinese,'
         # anime: '' 
